@@ -11,55 +11,69 @@ const EMPTY_OBJECT_KEYWORDS = new Set([
   "description",
 ]);
 
-const isEmptyRecord = (value: unknown) =>
-  typeof value === "object" &&
-  value !== null &&
-  Object.keys(value).length === 0;
+/** 値がスキーマ、またはスキーマの配列のキーワード */
+const SCHEMA_KEYWORDS = [
+  "items",
+  "prefixItems",
+  "additionalItems",
+  "additionalProperties",
+  "allOf",
+  "anyOf",
+  "oneOf",
+];
+
+/** 値が、名前からスキーマへの対応表のキーワード */
+const SCHEMA_MAP_KEYWORDS = [
+  "properties",
+  "patternProperties",
+  "definitions",
+  "$defs",
+];
+
+const isObject = (value: unknown): value is Schema =>
+  typeof value === "object" && value !== null;
 
 const isClosedEmptyObject = (schema: Schema) =>
   schema.type === "object" &&
   schema.additionalProperties === false &&
-  (schema.properties === undefined || isEmptyRecord(schema.properties)) &&
+  (schema.properties === undefined ||
+    (isObject(schema.properties) &&
+      Object.keys(schema.properties).length === 0)) &&
   Object.keys(schema).every((key) => EMPTY_OBJECT_KEYWORDS.has(key));
 
+/** `const` や `default` などの値はスキーマではないので、スキーマを持つキーワードだけをたどる */
+const markClosedEmptyObjects = (schema: unknown, visited: Set<unknown>) => {
+  // `$ref` は展開済みで、同じオブジェクトの共有や循環がありうる
+  if (!isObject(schema) || visited.has(schema)) return;
+  visited.add(schema);
+
+  if (isClosedEmptyObject(schema)) {
+    schema.tsType = "{}";
+    return;
+  }
+  for (const keyword of SCHEMA_KEYWORDS) {
+    for (const child of [schema[keyword]].flat()) {
+      markClosedEmptyObjects(child, visited);
+    }
+  }
+  for (const keyword of SCHEMA_MAP_KEYWORDS) {
+    const map = schema[keyword];
+    if (!isObject(map)) continue;
+    for (const child of Object.values(map)) {
+      markClosedEmptyObjects(child, visited);
+    }
+  }
+};
+
 /**
- * プロパティを持たず `additionalProperties: false` のオブジェクトを `{}` として出力させる。
+ * プロパティを持たず `additionalProperties: false` のオブジェクトを `{}` として出力する。
  *
  * json-schema-to-typescript は v17 からこれを `{ [k: string]: never }` と出力する。
  * バックエンドのスキーマには、実際には文字列を返す日付の項目がこの形で書かれているものがあり、
  * `never` になると利用側で文字列を代入・キャストできなくなる。
  */
-const keepClosedEmptyObjects = (
-  value: unknown,
-  converted = new Map<object, unknown>(),
-): unknown => {
-  if (typeof value !== "object" || value === null) return value;
-
-  // `$ref` は展開済みで、同じオブジェクトの共有や循環がありうる
-  const known = converted.get(value);
-  if (known !== undefined) return known;
-
-  if (Array.isArray(value)) {
-    const array: unknown[] = [];
-    converted.set(value, array);
-    for (const item of value) {
-      array.push(keepClosedEmptyObjects(item, converted));
-    }
-    return array;
-  }
-
-  const schema: Schema = {};
-  converted.set(value, schema);
-  for (const [key, child] of Object.entries(value)) {
-    schema[key] = keepClosedEmptyObjects(child, converted);
-  }
-  if (isClosedEmptyObject(schema)) {
-    schema.tsType = "{}";
-  }
-  return schema;
+export const compileSchema = (schema: Schema, name: string) => {
+  const cloned = structuredClone(schema);
+  markClosedEmptyObjects(cloned, new Set());
+  return compile(cloned, name, { bannerComment: "" });
 };
-
-export const compileSchema = (schema: Schema, name: string) =>
-  compile(keepClosedEmptyObjects(schema) as Schema, name, {
-    bannerComment: "",
-  });

@@ -63,3 +63,23 @@ test("循環するスキーマでも生成できる", async () => {
 }
 `);
 });
+
+test("スキーマではない値は変換しない", async () => {
+  const schema = {
+    type: "object",
+    properties: { setting: { type: "object", default: closedEmptyObject } },
+    additionalProperties: false,
+  };
+
+  expect(await compileSchema(schema, "Request")).not.toContain("tsType");
+});
+
+test("__proto__ という名前のプロパティを落とさない", async () => {
+  const schema = JSON.parse(
+    `{"type":"object","properties":{"__proto__":{"type":"string"}},"additionalProperties":false}`,
+  ) as Record<string, unknown>;
+
+  expect(await compileSchema(schema, "Request")).toContain(
+    "__proto__?: string;",
+  );
+});
