@@ -1,5 +1,5 @@
-import { compile } from "json-schema-to-typescript";
 import { Endpoint } from "../../../model/endpoint";
+import { compileSchema } from "./compileSchema";
 import { parsePathParams } from "./parsePathParams";
 import { Param, parseQueryParams } from "./parseQueryParams";
 
@@ -65,10 +65,10 @@ export async function createEndpoint(
   );
 
   const request = endpoint.request
-    ? await compile(endpoint.request, `${name}Request`, { bannerComment: "" })
+    ? await compileSchema(endpoint.request, `${name}Request`)
     : undefined;
   const response = endpoint.response
-    ? await compile(endpoint.response, `${name}Response`, { bannerComment: "" })
+    ? await compileSchema(endpoint.response, `${name}Response`)
     : undefined;
 
   const func = `
