@@ -34,6 +34,6 @@
   "dependencies": {
     "@apidevtools/json-schema-ref-parser": "16.1.15",
     "commander": "15.1.0",
-    "json-schema-to-typescript": "16.0.0"
+    "json-schema-to-typescript": "18.5.0"
   }
 }
